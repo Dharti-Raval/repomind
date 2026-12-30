@@ -194,13 +194,13 @@ def clean(raw):
     if max(map(len, s.split("\n"))) > 2500 or s.count("\n") > 3500:
         return ""
     s = re.sub(
-        r"-----BEGIN [^\n]*PRIVATE KEY-----.*?(?:-----END [^\n]*PRIVATE KEY-----|\Z)",
+        r"-----BEGIN (?:[A-Z0-9-]+ )*PRIVATE KEY-----.*?(?:-----END (?:[A-Z0-9-]+ )*PRIVATE KEY-----|\Z)",
         lambda m: "[redacted]" + "\n" * m[0].count("\n"),
         s,
         flags=re.DOTALL,
     )
     return re.sub(
-        r"(?im)^.*(?:gh[pousr]_\w{20}|github_pat_|AKIA[A-Z0-9]{16}|sk-[\w-]{20}|(?:password|api[_-]?key|token|secret)['\"]?\s*[:=]\s*['\"]\S+).*$",
+        r"(?im)^.*(?:gh[pousr]_\w{20}|github_pat_\w{10}|AKIA[A-Z0-9]{16}|sk-[\w-]{20}|(?:password|api[_-]?key|token|secret)['\"]?[ \t]*[:=][ \t]*['\"]\S+).*$",
         "[redacted]",
         s,
     )

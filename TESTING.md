@@ -16,7 +16,7 @@ CI runs the commands above plus a Linux service startup check. The tests mock Gi
 Run the server on port 8765, install Chrome and run `python tests/browser.py`. BASE_URL changes the origin and BROWSER selects a Playwright channel. REQUIRE_CHAT=1 requires an AI interpretation in addition to a citation. The test uses a public GitHub project. Network limits or upstream changes can affect it. Screenshots stay under .local.
 
 Local Windows verification recorded for the release:
-- 25 pytest cases passed. Ruff formatting, lint, pip consistency and Node syntax checks passed.
+- 26 pytest cases passed. Ruff formatting, lint, pip consistency and Node syntax checks passed.
 - Public pallets/itsdangerous revision 672971d66a2ef9f85151e53283113f33d642dabd produced 216 chunks and 32 relationships in the initial live run. The signing query ranked signer.py line 222 first.
 - Headless Chrome passed in evidence mode and with local Potion and Qwen chat. The strict run required a generated answer, navigated the signing citation, filtered links and quality, downloaded Markdown and checked all views for horizontal overflow at 375 px.
 - Live PyPI and OSV checks on a sample Flask pin returned newer-version and advisory candidates. This does not assess the security of the app itself.

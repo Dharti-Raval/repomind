@@ -51,6 +51,10 @@ STOP = set(
         "works",
         "work",
         "used",
+        "you",
+        "would",
+        "could",
+        "please",
         "use",
     ]
 )
@@ -289,7 +293,7 @@ class Index:
                 self.weight(t) * (1 + 0.1 * math.log(self.docs[i][t])) for t in overlap
             )
             if c["name"] and c["name"].lower() in re.findall(r"\w+", q.lower()):
-                score += 12
+                score += 22
             if c["path"].lower() in q.lower():
                 score += 15
             if "topic7" in terms and c["kind"] == "README":

@@ -1,5 +1,6 @@
 # Changelog
 ## 0.1.0
+- Narrowed key redaction to avoid dropping source that describes secret formats. Added a self-indexing regression for URL validation.
 - Introduced bounded public GitHub ingestion, pinned source navigation and structural analysis.
 - Added Qdrant retrieval with local semantic embeddings, optional CPU or hosted chat, evidence fallback and revision-bound citations.
 - Added architecture browsing, quality and package review, Markdown exports and onboarding.
