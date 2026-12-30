@@ -5,4 +5,4 @@
 - A small optional semantic encoder and a deterministic fallback keep search usable without billing. Local CPU chat trades latency and accuracy for privacy. Remote providers are opt-in.
 - Package checks submit only package names, ecosystem and exact versions when enabled. OSV matches are review candidates. Manifest ranges do not establish installed versions.
 - Guides cite manifest evidence or quote README text. They deliberately omit unsupported commands. Inspect scripts and dependencies before running anything.
-- Render is the proposed full-stack preview host. GitHub Pages cannot serve the Python process. Hugging Face Docker Spaces is another possible host but would require an additional publication workflow. No paid resources are provisioned.
+- Render is the selected full-stack preview host. GitHub Pages cannot serve the Python process. Hugging Face Docker Spaces is another possible host but would require an additional publication workflow. No paid resources are provisioned.

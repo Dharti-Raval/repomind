@@ -1,8 +1,10 @@
 # Deploying the preview
 
-[Start a Render Blueprint](https://render.com/deploy?repo=https://github.com/Dharti-Raval/repomind) from the public source or select New → Blueprint in the Render dashboard. Connect only the intended GitHub repository and choose main. Review render.yaml, the current plan and limits before applying. Cancel if a payment or upgrade is required.
+The [live preview](https://repomind-rvok.onrender.com) runs as a free Render Python web service linked directly to main. The service is configured for deploys on commit. GitHub Actions runs separately. Use [health](https://repomind-rvok.onrender.com/health) for readiness.
 
-One Python web service serves API and frontend under HTTPS. It builds the Potion encoder, binds the assigned port, logs import outcomes and probes /health. Qdrant runs inside the process. No relational server, persistent disk or separate vector host is required. CI checks gate automatic deployment. See [Blueprint options](https://render.com/docs/blueprint-spec) and [free service constraints](https://render.com/docs/free). Free services can sleep after 15 minutes of inactivity and are subject to quotas. Cold starts and restarts lose the session. This is a preview configuration.
+For an independent deployment, [start a Render Blueprint](https://render.com/deploy?repo=https://github.com/Dharti-Raval/repomind) from the public source or select New → Blueprint in the Render dashboard. Connect only the intended GitHub repository and choose main. Review render.yaml, the current plan and limits before applying. Cancel if a payment or upgrade is required.
+
+One Python web service serves API and frontend under HTTPS. It builds the Potion encoder, binds the assigned port, logs import outcomes and probes /health. Qdrant runs inside the process. No relational server, persistent disk or separate vector host is required. The alternative Blueprint configuration gates deployment on CI checks. See [Blueprint options](https://render.com/docs/blueprint-spec) and [free service constraints](https://render.com/docs/free). Free services can sleep after 15 minutes of inactivity and are subject to quotas. Cold starts and restarts lose the session. This is a preview configuration.
 
 Use the service environment for optional providers as described in DEVELOPMENT.md. Default hosted behavior is semantic evidence search. The local multi-GB CPU inference setup is excluded from the small instance. Enabling a paid provider without access controls risks unexpected charges. Protect the service and cap usage first.
 
@@ -12,4 +14,4 @@ Use the service environment for optional providers as described in DEVELOPMENT.m
 3. Inspect resulting citation links and compare their commit and lines. Confirm the guide downloads. Test invalid URLs.
 4. If deployment fails, keep the previous successful version active or use the platform rollback function. Review quotas, Python wheel availability, model download connectivity and memory. Repeat the smoke test after recovery.
 
-No public runtime is verified. See PROGRESS.md for access status.
+The hosted preview uses local semantic embeddings and evidence mode. Hosted chat and registry requests are disabled.

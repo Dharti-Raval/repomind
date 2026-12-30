@@ -3,6 +3,8 @@
 
 [![CI](https://github.com/Dharti-Raval/repomind/actions/workflows/ci.yml/badge.svg)](https://github.com/Dharti-Raval/repomind/actions/workflows/ci.yml)
 
+[Open RepoMind](https://repomind-rvok.onrender.com) · [Health check](https://repomind-rvok.onrender.com/health)
+
 RepoMind turns a public GitHub repository into a searchable, commit-pinned workspace. Start with a module, follow an import, ask about a function and check the answer against its original lines.
 
 ![RepoMind landing page](docs/home.png)
@@ -38,7 +40,7 @@ Open [localhost](http://127.0.0.1:8765), paste `https://github.com/pallets/itsda
 - Reads a sample of at most 75 files and 650 KB from the default branch. In-memory sessions expire on eviction or restart. GitHub rate limits apply.
 - Python and JavaScript/TypeScript receive the deepest analysis. Other recognized languages are searchable as text. Static relationships can be incomplete.
 - RepoMind never runs imported code. Source text and model interpretations may contain misleading instructions. Check references and review scripts before executing anything.
-- Provider configuration can transmit source and questions externally. Public deployments need access controls before enabling billable services. No public runtime has been verified.
+- Provider configuration can transmit source and questions externally. Public deployments need access controls before enabling billable services. The hosted preview runs in evidence mode. Free hosting can take time to wake up.
 
 ## Project resources
 [Development](DEVELOPMENT.md) · [Testing](TESTING.md) · [Architecture](ARCHITECTURE.md) · [API](API_DOCUMENTATION.md) · [Deployment](DEPLOYMENT.md) · [Decisions](TECHNICAL_DECISIONS.md) · [Release status](PROGRESS.md) · [MIT license](LICENSE)

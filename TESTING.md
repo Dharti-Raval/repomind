@@ -22,4 +22,6 @@ Local Windows verification recorded for the release:
 - Live PyPI and OSV checks on a sample Flask pin returned newer-version and advisory candidates. This does not assess the security of the app itself.
 - The initial llama-cpp-python 0.3.38 wheel failed CPU initialization on the test machine. Version 0.3.2 worked. Model answers require human verification.
 
-External chat/embedding services were tested through controlled responses only. Browser print dialogs, a full PDF save, multi-tenant load and live hosted behavior have not been verified.
+The Render preview returned HTTPS 200 on /health and passed the Chrome workflow in evidence mode. A second hosted import of psf/requests at c184a0aa7339f34552864ca8adcd1b9b5191e9ea used Potion 8M and produced 75 files, 94 links and 726 chunks. HTTPBasicAuth ranked first at src/requests/auth.py line 85. All returned excerpts matched the source slices. An invalid URL returned 422.
+
+External chat/embedding services were tested through controlled responses only. Browser print dialogs, a full PDF save and multi-tenant load have not been verified.
