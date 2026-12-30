@@ -19,6 +19,7 @@ jobs:
       - run: ruff check mind tests
       - run: ruff format --check mind tests
       - run: node --check web/app.js
+      - run: node --test tests/ai.test.mjs
       - run: python -m pytest -q
       - name: Check service startup
         run: |

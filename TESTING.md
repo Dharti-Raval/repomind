@@ -7,13 +7,14 @@ python -m pip check
 ruff check mind tests
 ruff format --check mind tests
 node --check web/app.js
+node --test tests/ai.test.mjs
 python -m pytest -q
 ```
 
 CI runs the commands above plus a Linux service startup check. The tests mock GitHub, model and registry responses to exercise edge cases without credentials. They cover URL and file restrictions, redaction, pinned raw paths, rate limiting, route and import links, large functions, malformed code, quality hints, guide generation, injection handling, unsupported queries, revision isolation, line slices and HTTP validation.
 
 ## Live checks
-Run the server on port 8765, install Chrome and run `python tests/browser.py`. BASE_URL changes the origin and BROWSER selects a Playwright channel. REQUIRE_CHAT=1 requires an AI interpretation in addition to a citation. The test uses a public GitHub project. Network limits or upstream changes can affect it. Screenshots stay under .local.
+Run the server on port 8765, install Chrome and run `python tests/browser.py`. BASE_URL changes the origin and BROWSER selects a Playwright channel. REQUIRE_CHAT=1 requires an AI interpretation in addition to a citation. Set BROWSER_AI=1 against a server without server chat to exercise a real 491 MB model download, generation, no-match behavior, line highlighting and permalink offsets. The test uses a public GitHub project. Network limits or upstream changes can affect it. Screenshots stay under .local.
 
 Local Windows verification recorded for the release:
 - 26 pytest cases passed. Ruff formatting, lint, pip consistency and Node syntax checks passed.

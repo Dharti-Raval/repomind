@@ -1,4 +1,7 @@
 # Changelog
+## 0.2.0
+- Added opt-in on-device Qwen generation, pinned model verification, evidence checks, cancellation and browser AI tests.
+
 ## 0.1.0
 - Narrowed key redaction to avoid dropping source that describes secret formats. Added a self-indexing regression for URL validation.
 - Introduced bounded public GitHub ingestion, pinned source navigation and structural analysis.

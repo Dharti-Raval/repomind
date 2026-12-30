@@ -15,6 +15,11 @@ python -m uvicorn mind.api:app --host 127.0.0.1 --port 8765 --no-access-log
 
 The second command downloads the pinned [Potion 8M](https://huggingface.co/minishlab/potion-base-8M) encoder, about 31 MB, under .local. Skip it for lexical and concept-vector search. Restart after changing configuration. The web directory needs no build. Use --reload during development without large model weights.
 
+## Browser generation
+With server chat off, use Assistant → Enable free AI. HTTPS or loopback, WebAssembly SIMD, workers and enough memory are required. The browser downloads a pinned [Qwen2.5-Coder 0.5B Instruct GGUF](https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF) from Hugging Face and verifies its SHA-256 before loading. Browser Cache Storage retains the model where supported. Clear site data to remove it. The host receives the normal download request. Questions still go to RepoMind for retrieval. The model host receives neither questions nor source excerpts.
+
+The single-thread runtime is vendored from @wllama/wllama 2.4.0 (esm/index.js and esm/single-thread/wllama.wasm). See web/vendor/LICENSE.txt. The model is separate from the repository. On update, review the license, verify the model size and digest, check CSP and rerun the browser test. No Node build is needed.
+
 ## Chat options
 Copy .env.example to .env if no local file exists. Keep all keys server-side. Environment variables override the file.
 

@@ -52,7 +52,7 @@ api("/health").then(
     ($("#privacy").textContent =
       (h.chat
         ? "Questions and relevant excerpts go to the configured model."
-        : "Local evidence mode. No chat model connected.") +
+        : "Optional Qwen generation runs in your browser. Your question goes to RepoMind for search. Only the model download contacts Hugging Face.") +
       (h.embeddings ? " Source chunks may go to an embedding provider." : "")),
 );
 document.querySelectorAll(".examples button").forEach(
@@ -281,13 +281,66 @@ function source(p, a, b) {
   if ($(".highlight"))
     box.scrollTop = $(".highlight").offsetTop - box.offsetTop - 80;
 }
+let ai,
+  loading,
+  generation,
+  message = "";
+function progress(text) {
+  message = text;
+  if ($("#ai-status")) $("#ai-status").textContent = text;
+}
+async function enableAI() {
+  if (loading) {
+    loading.abort();
+    return;
+  }
+  if (ai) {
+    ai = null;
+    message = "";
+    assistant();
+    return;
+  }
+  loading = new AbortController();
+  message = "Preparing model…";
+  assistant();
+  try {
+    const module = await import("./ai.mjs");
+    await module.load(progress, loading.signal);
+    ai = module;
+    message = "Qwen is ready. Check answers against the cited lines.";
+  } catch (err) {
+    console.warn(
+      "Browser model unavailable",
+      err.name,
+      err.message?.split("https:")[0],
+    );
+    message = loading.signal.aborted
+      ? "Download cancelled."
+      : "Model unavailable. Check browser storage, memory and connection. Search is still available.";
+  } finally {
+    loading = null;
+    if (active === 2) assistant();
+  }
+}
 function assistant() {
+  const draft = $("#question")?.value || "";
   view.innerHTML =
     heading("Ask about " + d.repo) +
     "<p>" +
     (d.chat
       ? "Model interpretations can be wrong. Verify the excerpts."
-      : "Local evidence mode · answers show matching source excerpts. No chat model connected.") +
+      : "Free on-device AI · Qwen2.5-Coder runs in this browser. First use downloads 491 MB from Hugging Face. Use Wi-Fi and allow about 2 GB of free memory. You can search without downloading.") +
+    (d.chat
+      ? ""
+      : '</p><div class="row"><button class="chip" id="enable-ai">' +
+        (loading
+          ? "Cancel download"
+          : ai
+            ? "Use evidence only"
+            : "Enable free AI") +
+        '</button><small role="status" id="ai-status">' +
+        esc(message) +
+        "</small></div><p>") +
     '</p><div class="row">' +
     [
       "What does this project do?",
@@ -323,7 +376,20 @@ function assistant() {
               .join(""),
         ),
       )
-      .join("") + (waiting ? "Searching sources…" : "");
+      .join("") +
+    (waiting
+      ? generation
+        ? '<div id="pending"><small>Generating on your device. This can take a few minutes.</small> <button id="stop">Stop</button><pre>' +
+          esc(generation.source.text.slice(0, 550)) +
+          "</pre></div>"
+        : "Searching sources…"
+      : "");
+  if ($("#stop")) $("#stop").onclick = () => generation.abort();
+  if ($("#enable-ai")) {
+    $("#enable-ai").onclick = enableAI;
+    $("#enable-ai").disabled = waiting;
+  }
+  $("#question").value = draft;
   $("#thread").scrollTop = $("#thread").scrollHeight;
   $("#ask button").disabled = waiting;
   $("#ask").onsubmit = async (e) => {
@@ -331,14 +397,30 @@ function assistant() {
     const q = $("#question").value.trim();
     const finding = $("#question").dataset.finding;
     if (!q || waiting) return;
+    $("#question").value = "";
     waiting = true;
     assistant();
     try {
-      const r = await api("/api/jobs/" + key + "/ask", {
+      let r = await api("/api/jobs/" + key + "/ask", {
         question: q,
         finding: finding == null ? null : +finding,
         history: thread.slice(-2).map((x) => x.q),
       });
+      if (ai && r.refs.length) {
+        generation = new AbortController();
+        generation.source = r.refs[0];
+        if (active === 2) assistant();
+        try {
+          r = await ai.explain(q, r, d, generation.signal);
+        } catch {
+          /* Keep the retrieval response on device failure. */
+        }
+        if (r.mode === "Local evidence")
+          r.mode = generation.signal.aborted
+            ? "Stopped · source evidence"
+            : "No verified explanation · source evidence";
+        generation = null;
+      }
       thread.push({ q, r });
     } catch (err) {
       thread.push({ q, r: { mode: "Error", answer: err.message, refs: [] } });

@@ -14,4 +14,4 @@ Use the service environment for optional providers as described in DEVELOPMENT.m
 3. Inspect resulting citation links and compare their commit and lines. Confirm the guide downloads. Test invalid URLs.
 4. If deployment fails, keep the previous successful version active or use the platform rollback function. Review quotas, Python wheel availability, model download connectivity and memory. Repeat the smoke test after recovery.
 
-The hosted preview uses local semantic embeddings and evidence mode. Hosted chat and registry requests are disabled.
+The hosted preview offers in-browser Qwen explanations from retrieved code. Keep server chat and registry requests off. No inference endpoint or payment credentials are needed. For release verification set BROWSER_AI=1 and run the browser test against the public origin.

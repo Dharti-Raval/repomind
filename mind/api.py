@@ -64,7 +64,11 @@ async def guard(request: Request, call_next):
     resp = await call_next(request)
     resp.headers.update(
         {
-            "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            "Content-Security-Policy": (
+                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+                "worker-src 'self' blob:; connect-src 'self' https://huggingface.co https://*.cdn.hf.co; "
+                "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+            ),
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
             "Cache-Control": "no-store",
@@ -111,7 +115,12 @@ def process(job, url):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "chat": enabled("CHAT"), "embeddings": enabled("EMBED")}
+    return {
+        "status": "ok",
+        "chat": enabled("CHAT"),
+        "browserChat": "Qwen2.5-Coder-0.5B",
+        "embeddings": enabled("EMBED"),
+    }
 
 
 @app.post("/api/jobs", status_code=202)
