@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: repomind
+    runtime: python
+    plan: free
+    branch: main
+    autoDeployTrigger: checksPass
+    buildCommand: python -m pip install -r requirements.txt && python -m mind.model
+    startCommand: python -m uvicorn mind.api:app --host 0.0.0.0 --port $PORT --no-access-log --limit-concurrency 30
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: RAYON_NUM_THREADS
+        value: "2"
+      - key: CHECK_PACKAGES
+        value: "0"

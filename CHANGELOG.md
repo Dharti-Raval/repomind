@@ -1,0 +1,6 @@
+# Changelog
+## 0.1.0
+- Introduced bounded public GitHub ingestion, pinned source navigation and structural analysis.
+- Added Qdrant retrieval with local semantic embeddings, optional CPU or hosted chat, evidence fallback and revision-bound citations.
+- Added architecture browsing, quality and package review, Markdown exports and onboarding.
+- Added API, unit and live browser checks, a GitHub Actions workflow and a Render preview Blueprint.
