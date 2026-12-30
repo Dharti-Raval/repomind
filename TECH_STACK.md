@@ -1,0 +1,2 @@
+# Stack
+FastAPI and Pydantic serve JSON and a same-origin HTML/CSS/JS client. Native navigation, SVG and browser printing allow finer control than Streamlit. Python AST and Tree-sitter cover Python and web code. HTTPX handles network boundaries. Use local Qdrant and NumPy for small revision indexes. Bounded in-memory sessions avoid a PostgreSQL service and migrations. A direct retrieval pipeline and replaceable chat interface avoid LangGraph overhead. Local vectors avoid downloading transformer weights in small containers.
