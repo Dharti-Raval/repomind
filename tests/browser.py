@@ -14,6 +14,23 @@ with sync_playwright() as pw:
     page.on("pageerror", lambda error: errors.append(str(error)))
     requests = []
     page.on("request", lambda req: requests.append(req.url))
+    primary = "https://text.pollinations.ai/openai"
+    secondary = "https://api.apisfreellm.com/v1/chat/completions"
+    failure = os.getenv("SIMULATE_PRIMARY")
+    if failure:
+        assert os.getenv("HOSTED_AI") == "1" and failure in ("429", "503", "offline")
+
+        def intercept(route):
+            if failure == "offline":
+                route.abort("failed")
+            else:
+                route.fulfill(
+                    status=int(failure),
+                    headers={"Access-Control-Allow-Origin": "*", "Retry-After": "60"},
+                    body="{}",
+                )
+
+        page.route(primary, intercept)
     page.goto(os.getenv("BASE_URL", "http://127.0.0.1:8765"), timeout=120000)
     page.screenshot(path=".local/home.png")
     page.click("#help")
@@ -50,7 +67,9 @@ with sync_playwright() as pw:
         assert "AI interpretation" in page.inner_text("#thread")
     if hosted_ai:
         print(page.inner_text("#thread")[:420], flush=True)
-        assert "Pollinations" in page.inner_text("#thread")
+        expected = "APIsFreeLLM" if failure or secondary in requests else "Pollinations"
+        assert expected in page.locator("#thread small").first.inner_text()
+        assert "signature" in page.locator("#thread .answer").first.inner_text().lower()
         excerpt = page.locator("#thread pre").first.text_content()
         link = page.locator("#thread .path").first
         start = int(link.get_attribute("data-line"))
@@ -100,7 +119,11 @@ with sync_playwright() as pw:
         ".gguf" in url or ".wasm" in url or "huggingface.co" in url for url in requests
     )
     if hosted_ai:
-        assert requests.count("https://text.pollinations.ai/openai") == 1
+        assert [url for url in requests if url in (primary, secondary)] == (
+            [primary, secondary] if expected == "APIsFreeLLM" else [primary]
+        )
+    else:
+        assert primary not in requests and secondary not in requests
     assert not errors, errors
     print("Browser checks passed")
     browser.close()

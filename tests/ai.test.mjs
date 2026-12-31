@@ -90,6 +90,7 @@ test("skip empty, sensitive or hostile requests and retain evidence on failures"
   assert.deepEqual((await explain("failure", result, data, signal)).refs, [
     ref,
   ]);
+  assert.equal(fetch.mock.callCount(), 2);
   fetch.mock.mockImplementation(
     async () => new Response(null, { status: 429 }),
   );
@@ -101,7 +102,138 @@ test("skip empty, sensitive or hostile requests and retain evidence on failures"
     (await explain("limited again", result, data, signal)).mode,
     /rate limit/,
   );
-  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 4);
+  assert.deepEqual(
+    fetch.mock.calls.map((c) => c.arguments[0]),
+    [primary, secondary, primary, secondary],
+  );
+});
+
+const primary = "https://text.pollinations.ai/openai";
+const secondary = "https://api.apisfreellm.com/v1/chat/completions";
+const complete = (sources = [1]) =>
+  Response.json({
+    choices: [{ message: { content: JSON.stringify({ answer, sources }) } }],
+  });
+const ask = async (name) => {
+  const module = await import("../web/ai.mjs?case=" + name);
+  return (q = "Explain sign", signal = new AbortController().signal) =>
+    module.explain(q, result, data, signal);
+};
+
+for (const failure of [
+  "network",
+  "timeout",
+  "503",
+  "429",
+  "402",
+  "malformed",
+]) {
+  test("fail over once on " + failure, async (t) => {
+    const run = await ask(failure);
+    if (failure === "timeout") {
+      const timer = globalThis.setTimeout;
+      t.mock.method(globalThis, "setTimeout", (fn) => timer(fn, 1));
+    }
+    const request = t.mock.method(globalThis, "fetch", async (url, init) => {
+      if (url === secondary) return complete();
+      if (failure === "network") throw new TypeError("Offline");
+      if (failure === "timeout")
+        return new Promise((_, reject) =>
+          init.signal.addEventListener("abort", () =>
+            reject(new Error("timeout")),
+          ),
+        );
+      if (failure === "malformed") return new Response("bad JSON");
+      return new Response(null, { status: Number(failure) });
+    });
+    const response = await run();
+    assert.equal(response.answer, answer);
+    assert.match(response.mode, /APIsFreeLLM/);
+    assert.deepEqual(response.refs, [ref]);
+    assert.deepEqual(
+      request.mock.calls.map((c) => c.arguments[0]),
+      [primary, secondary],
+    );
+    const [first, second] = request.mock.calls.map((c) => c.arguments[1]);
+    assert.deepEqual(
+      JSON.parse(first.body).messages,
+      JSON.parse(second.body).messages,
+    );
+    assert.equal(JSON.parse(second.body).model, "free-ai");
+    assert.equal(second.credentials, "omit");
+    assert.equal(second.redirect, "error");
+    assert.deepEqual(second.headers, { "Content-Type": "application/json" });
+    assert.deepEqual(await run(), response);
+    assert.equal(request.mock.callCount(), 2);
+  });
+}
+
+test("honor the primary cooldown and recover after it expires", async (t) => {
+  const run = await ask("cooldown");
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const request = t.mock.method(globalThis, "fetch", async () => complete());
+  request.mock.mockImplementationOnce(
+    async () =>
+      new Response(null, { status: 429, headers: { "Retry-After": "60" } }),
+  );
+  assert.match((await run()).mode, /APIsFreeLLM/);
+  assert.match((await run("follow up")).mode, /APIsFreeLLM/);
+  now += 61000;
+  assert.match((await run("last question")).mode, /Pollinations/);
+  assert.deepEqual(
+    request.mock.calls.map((c) => c.arguments[0]),
+    [primary, secondary, secondary, primary],
+  );
+});
+
+test("reject invented citations from either provider without shopping for another answer", async (t) => {
+  const run = await ask("unsupported");
+  const request = t.mock.method(globalThis, "fetch", async () =>
+    complete([999]),
+  );
+  assert.match((await run()).mode, /Insufficient support/);
+  assert.equal(request.mock.callCount(), 1);
+  request.mock.mockImplementationOnce(
+    async () => new Response(null, { status: 503 }),
+  );
+  const response = await run("other");
+  assert.match(response.mode, /Insufficient support/);
+  assert.deepEqual(response.refs, [ref]);
+  assert.equal(request.mock.callCount(), 3);
+});
+
+test("both unavailable leaves local evidence with no third attempt", async (t) => {
+  const run = await ask("both");
+  const request = t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(null, { status: 503 }),
+  );
+  const reply = await run();
+  assert.deepEqual(reply.refs, result.refs);
+  assert.equal(reply.answer, result.answer);
+  assert.match(reply.mode, /AI unavailable/);
+  assert.deepEqual(
+    request.mock.calls.map((c) => c.arguments[0]),
+    [primary, secondary],
+  );
+});
+
+test("user cancellation and provider refusal do not trigger fallback", async (t) => {
+  const run = await ask("stop");
+  const controller = new AbortController();
+  const request = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ choices: [{ message: { refusal: "declined" } }] }),
+  );
+  assert.match((await run()).mode, /declined/);
+  request.mock.mockImplementationOnce(async () => {
+    controller.abort();
+    throw new TypeError("aborted");
+  });
+  assert.match((await run("another", controller.signal)).mode, /Stopped/);
+  assert.equal(request.mock.callCount(), 2);
 });
 
 test("original lines and revision are required", () => {

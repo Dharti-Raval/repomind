@@ -22,7 +22,7 @@ python -m uvicorn mind.api:app --port 8765 --no-access-log
 
 Open [localhost](http://127.0.0.1:8765), paste `https://github.com/pallets/itsdangerous` and choose **Analyze**. Ask “Where does Signer sign a value?” Open a citation, inspect the highlighted lines and compare the GitHub permalink. Use Architecture to follow imports and Documentation to save the technical reference.
 
-**Free hosted AI** · Ask a question in Assistant. Source matches appear first. The browser sends the question and up to three matching public code excerpts to Pollinations Classic for a short explanation. No model download, API key or payment account is needed. Keep sensitive information out of prompts. Choose **Use evidence only** before asking to skip the external provider. Shared IP limits, outages or insufficient support can leave only the retrieved evidence. Always inspect the linked source.
+**Free hosted AI** · Ask a question in Assistant. Source matches appear first. The browser sends the question and up to three matching public code excerpts to Pollinations Classic for a short explanation. If it is unavailable or rate-limited, the browser automatically sends the same input to [APIsFreeLLM](https://apisfreellm.com/). The answer identifies the responding provider. No model download, API key or payment account is needed. Keep sensitive information out of prompts. Choose **Use evidence only** before asking to skip both providers. Shared IP limits, outages or insufficient support can leave only the retrieved evidence. Always inspect the linked source.
 
 ## Workspace
 

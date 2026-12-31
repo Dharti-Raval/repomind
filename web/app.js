@@ -52,7 +52,7 @@ api("/health").then(
     ($("#privacy").textContent =
       (h.chat
         ? "Questions and relevant excerpts go to the configured model."
-        : "Hosted AI sends your question and matching public excerpts to Pollinations. Do not include secrets. Select Evidence only to skip the provider.") +
+        : "Hosted AI sends questions and matching public excerpts to Pollinations and, if unavailable, APIsFreeLLM. Do not include secrets. Select Use evidence only to skip both providers.") +
       (h.embeddings ? " Source chunks may go to an embedding provider." : "")),
 );
 document.querySelectorAll(".examples button").forEach(
@@ -300,7 +300,7 @@ function assistant() {
     (d.chat
       ? "Model interpretations can be wrong. Verify the excerpts."
       : (hosted
-          ? "Free hosted AI sends your question and matching public code to Pollinations. Keep secrets out of questions. "
+          ? "Pollinations receives your question and matching public code. If unavailable, APIsFreeLLM receives the same input. Keep secrets out of questions. "
           : "Evidence only. Your question stays with RepoMind. ") +
         '<button class="chip" id="ai-toggle" aria-pressed="' +
         hosted +
@@ -345,7 +345,9 @@ function assistant() {
       .join("") +
     (waiting
       ? generation
-        ? '<div id="pending">Generating with Pollinations… <button class="chip" id="stop">Stop</button></div>'
+        ? '<div id="pending">Generating with <span id="provider">' +
+          esc(generation.provider || "hosted AI") +
+          '</span>… <button class="chip" id="stop">Stop</button></div>'
         : "Searching sources…"
       : "");
   if ($("#stop")) $("#stop").onclick = () => generation.abort();
@@ -381,7 +383,10 @@ function assistant() {
           const { explain } = await import("./ai.mjs");
           const findingInfo = finding == null ? null : d.issues[+finding];
           const prompt = findingInfo ? q + " · " + findingInfo.detail : q;
-          r = await explain(prompt, r, d, generation.signal);
+          r = await explain(prompt, r, d, generation.signal, (name) => {
+            generation.provider = name;
+            if ($("#provider")) $("#provider").textContent = name;
+          });
         } catch {
           r.mode = "AI unavailable · source evidence";
         } finally {

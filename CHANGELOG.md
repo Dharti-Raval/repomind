@@ -1,4 +1,7 @@
 # Changelog
+## 0.4.0
+- Added anonymous APIsFreeLLM failover, independent rate-limit tracking, provider labels and live failover testing.
+
 ## 0.3.0
 - Replaced the browser model download with anonymous hosted generation, validated source IDs, immediate evidence, an evidence-only control and bounded fallback behavior.
 

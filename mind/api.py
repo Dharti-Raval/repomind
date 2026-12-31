@@ -66,7 +66,8 @@ async def guard(request: Request, call_next):
         {
             "Content-Security-Policy": (
                 "default-src 'self'; script-src 'self'; "
-                "worker-src 'none'; connect-src 'self' https://text.pollinations.ai/openai; "
+                "worker-src 'none'; connect-src 'self' https://text.pollinations.ai/openai "
+                "https://api.apisfreellm.com/v1/chat/completions; "
                 "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
             ),
             "X-Content-Type-Options": "nosniff",
@@ -119,6 +120,7 @@ def health():
         "status": "ok",
         "chat": enabled("CHAT"),
         "hostedChat": None if enabled("CHAT") else "Pollinations Classic",
+        "hostedFallback": None if enabled("CHAT") else "APIsFreeLLM",
         "embeddings": enabled("EMBED"),
     }
 

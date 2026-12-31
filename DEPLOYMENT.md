@@ -14,4 +14,4 @@ Use the service environment for optional providers as described in DEVELOPMENT.m
 3. Inspect resulting citation links and compare their commit and lines. Confirm the guide downloads. Test invalid URLs.
 4. If deployment fails, keep the previous successful version active or use the platform rollback function. Review quotas, Python wheel availability, model download connectivity and memory. Repeat the smoke test after recovery.
 
-Keep server chat and registry requests off for the free preview. No provider secrets are needed. Ensure browser connections to https://text.pollinations.ai/openai are permitted. For release verification set HOSTED_AI=1 and run the browser test against the public origin.
+Keep server chat and registry requests off for the free preview. No provider secrets are needed. Ensure browser connections to https://text.pollinations.ai/openai and https://api.apisfreellm.com/v1/chat/completions are permitted. For release verification set HOSTED_AI=1 and run the browser test against the public origin.

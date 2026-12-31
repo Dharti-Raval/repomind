@@ -3,7 +3,7 @@ Use same-origin requests with application/json and a Content-Length up to 8 KiB 
 
 | Method and path | Input | Response |
 |---|---|---|
-| GET /health | none | 200 with status, chat and embeddings server provider flags, and hostedChat for the browser-accessed provider. This checks process readiness only. |
+| GET /health | none | 200 with status, chat and embeddings server provider flags, and hostedChat and hostedFallback for the browser-accessed providers. This checks process readiness only. |
 | POST /api/jobs | {"url":"https://github.com/pallets/itsdangerous"} | 202 with id |
 | GET /api/jobs/{id} | job ID | state (running, error, ready), status text, result when ready |
 | POST /api/jobs/{id}/ask | {"question":"Explain Signer","history":[]} | answer, mode and refs |
