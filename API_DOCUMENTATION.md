@@ -9,7 +9,7 @@ Use same-origin requests with application/json and a Content-Length up to 8 KiB 
 | POST /api/jobs/{id}/ask | {"question":"Explain Signer","history":[]} | answer, mode and refs |
 | GET / | none | web client |
 
-Poll every second until a terminal state. A ready result includes repo, sha, branch, stars, description, treeSize, eligible, files (path to normalized text), facts (language, kind, symbols, calls, imports, routes, database), links, packages, audit, issues, focus, intro, languages, directories, docs, onboarding, chunks, truncated, embedding and chat. Guides are Markdown strings. The client handles download and print.
+Poll every second until a terminal state. A ready result includes repo, sha, branch, stars, description, treeSize, eligible, source, cached, files (path to normalized text), facts (language, kind, symbols, calls, imports, routes, database), links, packages, audit, issues, focus, intro, languages, directories, docs, onboarding, chunks, truncated, embedding and chat. Source is GitHub archive or GitHub tree. The cached flag indicates revalidated source reuse. Stars can be null and description empty when metadata is unavailable. Guides are Markdown strings. The client handles download and print.
 
 With server chat disabled, the ask endpoint returns retrieval evidence. The web client requests a hosted interpretation separately and never sends the result back to the API. Questions accept 1–500 characters, up to four history strings and an optional zero-based finding index into issues. Only the latest prior question is used for follow-ups. Each ref contains repo, sha, path, start, end, language, kind, name, related, id and text. Offsets are inclusive, starting at one. An empty refs array indicates insufficient evidence.
 

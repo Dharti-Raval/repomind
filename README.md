@@ -37,7 +37,7 @@ Open [localhost](http://127.0.0.1:8765), paste `https://github.com/pallets/itsda
 | Onboarding | Suggested reading order, configuration evidence, workflow hints and open questions |
 
 ## Scope and trust
-- Reads a sample of at most 75 files and 650 KB from the default branch. In-memory sessions expire on eviction or restart. GitHub rate limits apply.
+- Reads a sample of at most 75 files and 650 KB from the default branch. In-memory sessions expire on eviction or restart. Public Git references and commit-pinned archives keep regular imports working when the REST quota is exhausted. RepoMind rechecks the branch head before reusing cached source. Archives over 12 MB require the REST tree fallback, which still depends on quota.
 - Python and JavaScript/TypeScript receive the deepest analysis. Other recognized languages are searchable as text. Static relationships can be incomplete.
 - RepoMind never runs imported code. Source text and model interpretations may contain misleading instructions. Check references and review scripts before executing anything.
 - Provider configuration can transmit source and questions externally. Public deployments need access controls before enabling billable services. The hosted preview offers hosted AI and an evidence-only option. Free hosting can take time to wake up.

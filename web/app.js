@@ -99,6 +99,9 @@ $("#import").onsubmit = async (e) => {
       d.chunks +
       (d.truncated ? " chunks · index capped · " : " chunks · ") +
       esc(d.embedding) +
+      " · " +
+      esc(d.source) +
+      (d.cached ? " (cached, revision checked)" : "") +
       "</small>";
     $("#home").hidden = true;
     $("#workspace").hidden = false;

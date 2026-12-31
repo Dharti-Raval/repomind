@@ -1,4 +1,7 @@
 # Changelog
+## 0.5.0
+- Decoupled public snapshot imports from REST metadata quotas, added commit-scoped caching and preserved the bounded tree fallback for larger repositories.
+
 ## 0.4.0
 - Added anonymous APIsFreeLLM failover, independent rate-limit tracking, provider labels and live failover testing.
 
