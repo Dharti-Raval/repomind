@@ -14,7 +14,7 @@ python -m pytest -q
 CI runs the commands above plus a Linux service startup check. The tests mock GitHub, model and registry responses to exercise edge cases without credentials. They cover URL and file restrictions, redaction, pinned raw paths, rate limiting, route and import links, large functions, malformed code, quality hints, guide generation, injection handling, unsupported queries, revision isolation, line slices and HTTP validation.
 
 ## Live checks
-Run the server on port 8765, install Chrome and run `python tests/browser.py`. BASE_URL changes the origin and BROWSER selects a Playwright channel. REQUIRE_CHAT=1 requires an AI interpretation in addition to a citation. Set BROWSER_AI=1 against a server without server chat to exercise a real 491 MB model download, generation, no-match behavior, line highlighting and permalink offsets. The test uses a public GitHub project. Network limits or upstream changes can affect it. Screenshots stay under .local.
+Run the server on port 8765, install Chrome and run `python tests/browser.py`. BASE_URL changes the origin and BROWSER selects a Playwright channel. REQUIRE_CHAT=1 requires an AI interpretation in addition to a citation. Set HOSTED_AI=1 against a server without server chat to test live Pollinations generation, no-match behavior, line highlighting, permalink offsets and absence of model downloads. The provider can rate-limit this test. The test uses a public GitHub project. Network limits or upstream changes can affect it. Screenshots stay under .local.
 
 Local Windows verification recorded for the release:
 - 26 pytest cases passed. Ruff formatting, lint, pip consistency and Node syntax checks passed.
@@ -25,4 +25,4 @@ Local Windows verification recorded for the release:
 
 The Render preview returned HTTPS 200 on /health and passed the Chrome workflow in evidence mode. A second hosted import of psf/requests at c184a0aa7339f34552864ca8adcd1b9b5191e9ea used Potion 8M and produced 75 files, 94 links and 726 chunks. HTTPBasicAuth ranked first at src/requests/auth.py line 85. All returned excerpts matched the source slices. An invalid URL returned 422.
 
-External chat/embedding services were tested through controlled responses only. Browser print dialogs, a full PDF save and multi-tenant load have not been verified.
+Pollinations Classic was exercised from Chrome against a local preview. Optional keyed endpoints use controlled test responses. Browser print dialogs, a full PDF save and multi-tenant load have not been verified.

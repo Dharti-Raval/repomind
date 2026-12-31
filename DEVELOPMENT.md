@@ -15,10 +15,10 @@ python -m uvicorn mind.api:app --host 127.0.0.1 --port 8765 --no-access-log
 
 The second command downloads the pinned [Potion 8M](https://huggingface.co/minishlab/potion-base-8M) encoder, about 31 MB, under .local. Skip it for lexical and concept-vector search. Restart after changing configuration. The web directory needs no build. Use --reload during development without large model weights.
 
-## Browser generation
-With server chat off, use Assistant → Enable free AI. HTTPS or loopback, WebAssembly SIMD, workers and enough memory are required. The browser downloads a pinned [Qwen2.5-Coder 0.5B Instruct GGUF](https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF) from Hugging Face and verifies its SHA-256 before loading. Browser Cache Storage retains the model where supported. Clear site data to remove it. The host receives the normal download request. Questions still go to RepoMind for retrieval. The model host receives neither questions nor source excerpts.
+## Hosted AI in the public client
+When server chat is off, the web client calls the anonymous Pollinations Classic text endpoint directly. It sends one HTTPS POST per uncached supported question. It uses no credentials, payment mechanism, paid fallback or automatic retries. Inference runs on provider infrastructure. Anonymous availability, response time, routing and rate limits can change. Never send private data. The provider receives the visitor's network address, current question, any selected finding detail and up to three public excerpts. RepoMind receives the original search request and recent history.
 
-The single-thread runtime is vendored from @wllama/wllama 2.4.0 (esm/index.js and esm/single-thread/wllama.wasm). See web/vendor/LICENSE.txt. The model is separate from the repository. On update, review the license, verify the model size and digest, check CSP and rerun the browser test. No Node build is needed.
+Use **Use evidence only** in Assistant to skip the external call for this page session. No browser weights or WebAssembly runtime are required. The app clears the old Qwen cache entry on load where available. A custom server chat configuration supersedes the free client provider.
 
 ## Chat options
 Copy .env.example to .env if no local file exists. Keep all keys server-side. Environment variables override the file.

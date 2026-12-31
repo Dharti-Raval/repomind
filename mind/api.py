@@ -65,8 +65,8 @@ async def guard(request: Request, call_next):
     resp.headers.update(
         {
             "Content-Security-Policy": (
-                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
-                "worker-src 'self' blob:; connect-src 'self' https://huggingface.co https://*.cdn.hf.co; "
+                "default-src 'self'; script-src 'self'; "
+                "worker-src 'none'; connect-src 'self' https://text.pollinations.ai/openai; "
                 "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
             ),
             "X-Content-Type-Options": "nosniff",
@@ -118,7 +118,7 @@ def health():
     return {
         "status": "ok",
         "chat": enabled("CHAT"),
-        "browserChat": "Qwen2.5-Coder-0.5B",
+        "hostedChat": None if enabled("CHAT") else "Pollinations Classic",
         "embeddings": enabled("EMBED"),
     }
 

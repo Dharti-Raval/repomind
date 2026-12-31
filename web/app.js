@@ -52,7 +52,7 @@ api("/health").then(
     ($("#privacy").textContent =
       (h.chat
         ? "Questions and relevant excerpts go to the configured model."
-        : "Optional Qwen generation runs in your browser. Your question goes to RepoMind for search. Only the model download contacts Hugging Face.") +
+        : "Hosted AI sends your question and matching public excerpts to Pollinations. Do not include secrets. Select Evidence only to skip the provider.") +
       (h.embeddings ? " Source chunks may go to an embedding provider." : "")),
 );
 document.querySelectorAll(".examples button").forEach(
@@ -281,47 +281,17 @@ function source(p, a, b) {
   if ($(".highlight"))
     box.scrollTop = $(".highlight").offsetTop - box.offsetTop - 80;
 }
-let ai,
-  loading,
-  generation,
-  message = "";
-function progress(text) {
-  message = text;
-  if ($("#ai-status")) $("#ai-status").textContent = text;
-}
-async function enableAI() {
-  if (loading) {
-    loading.abort();
-    return;
-  }
-  if (ai) {
-    ai = null;
-    message = "";
-    assistant();
-    return;
-  }
-  loading = new AbortController();
-  message = "Preparing model…";
-  assistant();
+// Discard the previous release's optional model cache, leaving other caches intact.
+async function discardLegacyWeights() {
   try {
-    const module = await import("./ai.mjs");
-    await module.load(progress, loading.signal);
-    ai = module;
-    message = "Qwen is ready. Check answers against the cited lines.";
-  } catch (err) {
-    console.warn(
-      "Browser model unavailable",
-      err.name,
-      err.message?.split("https:")[0],
-    );
-    message = loading.signal.aborted
-      ? "Download cancelled."
-      : "Model unavailable. Check browser storage, memory and connection. Search is still available.";
-  } finally {
-    loading = null;
-    if (active === 2) assistant();
+    await globalThis.caches?.delete("repomind-qwen-v1");
+  } catch {
+    /* Storage is disabled in some private browsing contexts. */
   }
 }
+discardLegacyWeights();
+let hosted = true,
+  generation;
 function assistant() {
   const draft = $("#question")?.value || "";
   view.innerHTML =
@@ -329,18 +299,14 @@ function assistant() {
     "<p>" +
     (d.chat
       ? "Model interpretations can be wrong. Verify the excerpts."
-      : "Free on-device AI · Qwen2.5-Coder runs in this browser. First use downloads 491 MB from Hugging Face. Use Wi-Fi and allow about 2 GB of free memory. You can search without downloading.") +
-    (d.chat
-      ? ""
-      : '</p><div class="row"><button class="chip" id="enable-ai">' +
-        (loading
-          ? "Cancel download"
-          : ai
-            ? "Use evidence only"
-            : "Enable free AI") +
-        '</button><small role="status" id="ai-status">' +
-        esc(message) +
-        "</small></div><p>") +
+      : (hosted
+          ? "Free hosted AI sends your question and matching public code to Pollinations. Keep secrets out of questions. "
+          : "Evidence only. Your question stays with RepoMind. ") +
+        '<button class="chip" id="ai-toggle" aria-pressed="' +
+        hosted +
+        '">' +
+        (hosted ? "Use evidence only" : "Use hosted AI") +
+        "</button>") +
     '</p><div class="row">' +
     [
       "What does this project do?",
@@ -379,15 +345,16 @@ function assistant() {
       .join("") +
     (waiting
       ? generation
-        ? '<div id="pending"><small>Generating on your device. This can take a few minutes.</small> <button id="stop">Stop</button><pre>' +
-          esc(generation.source.text.slice(0, 550)) +
-          "</pre></div>"
+        ? '<div id="pending">Generating with Pollinations… <button class="chip" id="stop">Stop</button></div>'
         : "Searching sources…"
       : "");
   if ($("#stop")) $("#stop").onclick = () => generation.abort();
-  if ($("#enable-ai")) {
-    $("#enable-ai").onclick = enableAI;
-    $("#enable-ai").disabled = waiting;
+  if ($("#ai-toggle")) {
+    $("#ai-toggle").disabled = waiting;
+    $("#ai-toggle").onclick = () => {
+      hosted = !hosted;
+      assistant();
+    };
   }
   $("#question").value = draft;
   $("#thread").scrollTop = $("#thread").scrollHeight;
@@ -406,20 +373,21 @@ function assistant() {
         finding: finding == null ? null : +finding,
         history: thread.slice(-2).map((x) => x.q),
       });
-      if (ai && r.refs.length) {
+      if (!d.chat && hosted && r.refs.length && r.mode === "Local evidence") {
         generation = new AbortController();
-        generation.source = r.refs[0];
+        thread.push({ q, r });
         if (active === 2) assistant();
         try {
-          r = await ai.explain(q, r, d, generation.signal);
+          const { explain } = await import("./ai.mjs");
+          const findingInfo = finding == null ? null : d.issues[+finding];
+          const prompt = findingInfo ? q + " · " + findingInfo.detail : q;
+          r = await explain(prompt, r, d, generation.signal);
         } catch {
-          /* Keep the retrieval response on device failure. */
+          r.mode = "AI unavailable · source evidence";
+        } finally {
+          thread.pop();
+          generation = null;
         }
-        if (r.mode === "Local evidence")
-          r.mode = generation.signal.aborted
-            ? "Stopped · source evidence"
-            : "No verified explanation · source evidence";
-        generation = null;
       }
       thread.push({ q, r });
     } catch (err) {

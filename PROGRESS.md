@@ -3,4 +3,4 @@ The seven modules are integrated. Live public imports, CPU chat with semantic se
 
 Published main to https://github.com/Dharti-Raval/repomind and verified the initial push and GitHub Actions checks. A live self-import exposed overbroad redaction. After correction, the URL validation query returned mind/github.py line 14 first. All 26 local cases pass.
 
-[Public preview](https://repomind-rvok.onrender.com) deployed on the free Render web plan from main. Verified HTTPS health and a full Chrome smoke test against the hosted client. The public client offers optional browser-side Qwen generation using verified source slices. Server chat stays off. See TESTING.md for live verification commands.
+[Public preview](https://repomind-rvok.onrender.com) deployed on the free Render web plan from main. Verified HTTPS health and a full Chrome smoke test against the hosted client. The public client now requests keyless hosted Pollinations explanations and shows retrieved evidence while waiting. Browser weights and the local inference runtime have been removed from the web client. Server chat stays off. See TESTING.md for live verification commands.

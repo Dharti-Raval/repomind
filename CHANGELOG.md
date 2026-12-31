@@ -1,4 +1,7 @@
 # Changelog
+## 0.3.0
+- Replaced the browser model download with anonymous hosted generation, validated source IDs, immediate evidence, an evidence-only control and bounded fallback behavior.
+
 ## 0.2.0
 - Added opt-in on-device Qwen generation, pinned model verification, evidence checks, cancellation and browser AI tests.
 

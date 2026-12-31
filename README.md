@@ -22,7 +22,7 @@ python -m uvicorn mind.api:app --port 8765 --no-access-log
 
 Open [localhost](http://127.0.0.1:8765), paste `https://github.com/pallets/itsdangerous` and choose **Analyze**. Ask “Where does Signer sign a value?” Open a citation, inspect the highlighted lines and compare the GitHub permalink. Use Architecture to follow imports and Documentation to save the technical reference.
 
-**Free browser AI** · Open Assistant and select **Enable free AI** before asking a question. The first download is 491 MB. Use a modern desktop browser on Wi-Fi with around 2 GB of available memory. Qwen runs on the device and can take minutes on slower CPUs. The application verifies excerpts against the imported revision and renders citations separately from model output. Inspect these lines before relying on an interpretation. For alternative server-side generation, follow [CPU model or hosted provider setup](DEVELOPMENT.md#chat-options). No chat API key is required for the local model. The default configuration keeps external package checks off.
+**Free hosted AI** · Ask a question in Assistant. Source matches appear first. The browser sends the question and up to three matching public code excerpts to Pollinations Classic for a short explanation. No model download, API key or payment account is needed. Keep sensitive information out of prompts. Choose **Use evidence only** before asking to skip the external provider. Shared IP limits, outages or insufficient support can leave only the retrieved evidence. Always inspect the linked source.
 
 ## Workspace
 
@@ -40,7 +40,7 @@ Open [localhost](http://127.0.0.1:8765), paste `https://github.com/pallets/itsda
 - Reads a sample of at most 75 files and 650 KB from the default branch. In-memory sessions expire on eviction or restart. GitHub rate limits apply.
 - Python and JavaScript/TypeScript receive the deepest analysis. Other recognized languages are searchable as text. Static relationships can be incomplete.
 - RepoMind never runs imported code. Source text and model interpretations may contain misleading instructions. Check references and review scripts before executing anything.
-- Provider configuration can transmit source and questions externally. Public deployments need access controls before enabling billable services. The hosted preview offers browser AI and an evidence-only option. Free hosting can take time to wake up.
+- Provider configuration can transmit source and questions externally. Public deployments need access controls before enabling billable services. The hosted preview offers hosted AI and an evidence-only option. Free hosting can take time to wake up.
 
 ## Project resources
 [Development](DEVELOPMENT.md) · [Testing](TESTING.md) · [Architecture](ARCHITECTURE.md) · [API](API_DOCUMENTATION.md) · [Deployment](DEPLOYMENT.md) · [Decisions](TECHNICAL_DECISIONS.md) · [Release status](PROGRESS.md) · [MIT license](LICENSE)
