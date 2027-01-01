@@ -477,3 +477,12 @@ summary {
     break-after: avoid;
   }
 }
+
+#scope-options {
+  margin: 14px 0;
+  color: var(--grey);
+  font-size: 14px;
+}
+#scope-options input { margin-top: 10px; width: 100%; }
+#title, .panel, .tile { overflow-wrap: anywhere; }
+.coverage { margin: 10px 0; font-size: 14px; }

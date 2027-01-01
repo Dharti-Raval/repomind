@@ -13,6 +13,7 @@ const panel = (x) => '<div class="panel">' + x + "</div>",
 let d,
   key,
   paths,
+  pathIndex,
   thread = [],
   active,
   waiting = false;
@@ -36,6 +37,8 @@ async function api(path, data) {
         }
       : {},
   );
+  if (!r.ok && !r.headers.get("Content-Type")?.includes("application/json"))
+    throw Error("Service unavailable. Please retry shortly.");
   const j = await r.json();
   if (!r.ok)
     throw Error(
@@ -58,6 +61,7 @@ api("/health").then(
 document.querySelectorAll(".examples button").forEach(
   (b) =>
     (b.onclick = () => {
+      $("#scope").value = "";
       $("#url").value = "https://github.com/" + b.textContent;
       $("#import").requestSubmit();
     }),
@@ -66,15 +70,25 @@ $("#import").onsubmit = async (e) => {
   e.preventDefault();
   const busy = (x) =>
     document
-      .querySelectorAll("#home button,#url")
+      .querySelectorAll("#home button,#url,#scope")
       .forEach((b) => (b.disabled = x));
   busy(true);
   statusBox.className = "busy";
   statusBox.textContent = "Connecting to GitHub…";
   try {
-    key = (await api("/api/jobs", { url: $("#url").value })).id;
+    key = (await api("/api/jobs", { url: $("#url").value, scope: $("#scope").value })).id;
+    let failures = 0;
     while (true) {
-      const j = await api("/api/jobs/" + key);
+      let j;
+      try {
+        j = await api("/api/jobs/" + key + "?compact=true");
+        failures = 0;
+      } catch (error) {
+        if (++failures > 3 || error.message.includes("expired")) throw error;
+        statusBox.textContent = "Reconnecting to analysis…";
+        await new Promise((r) => setTimeout(r, 1000 * failures));
+        continue;
+      }
       if (j.state === "error") throw Error(j.status);
       if (j.state === "ready") {
         d = j.result;
@@ -84,6 +98,7 @@ $("#import").onsubmit = async (e) => {
       await new Promise((r) => setTimeout(r, 700));
     }
     paths = Object.keys(d.files);
+    pathIndex = new Map(paths.map((p, i) => [p, i]));
     $("#title").innerHTML =
       '<a href="/" class="chip right">+ New analysis</a><h2>' +
       esc(d.repo) +
@@ -98,11 +113,27 @@ $("#import").onsubmit = async (e) => {
       " eligible files · " +
       d.chunks +
       (d.truncated ? " chunks · index capped · " : " chunks · ") +
+      esc(d.search) +
+      " · " +
       esc(d.embedding) +
       " · " +
       esc(d.source) +
       (d.cached ? " (cached, revision checked)" : "") +
-      "</small>";
+      "</small>" +
+      (d.scope ? '<div class="coverage">Scope · ' + esc(d.scope) + "</div>" : "") +
+      (d.partial ? '<p class="coverage">Partial coverage · ' + (d.treePartial ? 'Only part of the directory tree was inspected. ' : '') +
+        (d.eligible - paths.length) + ' eligible files in the inspected tree were skipped by size, read or content limits. <button class="chip" id="narrow">Analyze a folder or file</button></p>' : "") +
+      (d.staticPartial ? '<p class="coverage">Static inventory limited. Search still covers all imported text.</p>' : "");
+    if ($("#narrow")) $("#narrow").onclick = () => {
+      if (waiting) return;
+      $("#workspace").hidden = true;
+      $("#home").hidden = false;
+      $("#scope-options").open = true;
+      statusBox.textContent = "";
+      $("#scope").focus();
+    };
+    thread = [];
+    pendingFiles.clear();
     $("#home").hidden = true;
     $("#workspace").hidden = false;
     render(0);
@@ -116,7 +147,7 @@ $("#import").onsubmit = async (e) => {
 function file(p, line = 1, end = line, label = p) {
   return (
     '<button class="path" data-file="' +
-    paths.indexOf(p) +
+    pathIndex.get(p) +
     '" data-line="' +
     (line || 1) +
     '" data-end="' +
@@ -132,8 +163,7 @@ document.addEventListener("click", (e) => {
   const a = e.target.dataset;
   if (a.tab != null) render(+a.tab);
   if (a.file != null) {
-    render(1);
-    source(paths[+a.file], +a.line, +a.end);
+    render(1, [paths[+a.file], +a.line, +a.end]);
   }
   if (a.q) {
     render(2);
@@ -142,7 +172,7 @@ document.addEventListener("click", (e) => {
     $("#ask").requestSubmit();
   }
 });
-function render(i) {
+function render(i, selection) {
   active = i;
   $("nav").innerHTML = tabs
     .map(
@@ -159,7 +189,7 @@ function render(i) {
   $("nav .active").scrollIntoView({ block: "nearest", inline: "nearest" });
   [
     overview,
-    files,
+    () => files(selection),
     assistant,
     graph,
     quality,
@@ -221,7 +251,7 @@ function overview() {
           .join("") || "None identified."),
     );
 }
-function files() {
+function files(selection) {
   view.innerHTML =
     '<div class="split"><aside class="panel"><input class="search" id="filter" placeholder="Filter files or symbols" aria-label="Filter files"><div class="list"></div></aside><div class="panel" id="source"></div></div>';
   $("#filter").oninput = () => {
@@ -237,9 +267,40 @@ function files() {
         .join("") || "No matches";
   };
   $("#filter").oninput();
-  source(d.focus[0], 1, 1);
+  source(...(selection || [d.focus[0], 1, 1]));
 }
-function source(p, a, b) {
+const pendingFiles = new Map();
+async function loadFile(p) {
+  if (!pathIndex.has(p)) throw Error("File outside snapshot.");
+  if (typeof d.files[p] === "string") return d.files[p];
+  if (!pendingFiles.has(p)) {
+    const snapshot = d;
+    const pending = api("/api/jobs/" + key + "/file?path=" + encodeURIComponent(p))
+      .then((x) => {
+        if (snapshot !== d || x.sha !== d.sha || x.repo !== d.repo ||
+            x.path !== p || typeof x.text !== "string")
+          throw Error("Source revision mismatch.");
+        return (d.files[p] = x.text);
+      })
+      .finally(() => {
+        if (snapshot === d) pendingFiles.delete(p);
+      });
+    pendingFiles.set(p, pending);
+  }
+  return pendingFiles.get(p);
+}
+let requestNumber = 0;
+async function source(p, a, b) {
+  const number = ++requestNumber;
+  const target = $("#source");
+  target.textContent = "Loading source…";
+  try {
+    await loadFile(p);
+  } catch (err) {
+    if (number === requestNumber) target.textContent = err.message;
+    return;
+  }
+  if (number !== requestNumber || !target.isConnected) return;
   const url =
     "https://github.com/" +
     d.repo +
@@ -336,7 +397,7 @@ function assistant() {
                     x.path,
                     x.start,
                     x.end,
-                    x.path + " · L" + x.start + "–" + x.end,
+                    (x.supplemental ? "Test, example or docs · " : "") + x.path + " · L" + x.start + "–" + x.end,
                   ) +
                   "<details><summary>Excerpt</summary><pre>" +
                   esc(x.text) +
@@ -371,6 +432,7 @@ function assistant() {
     if (!q || waiting) return;
     $("#question").value = "";
     waiting = true;
+    if ($("#narrow")) $("#narrow").disabled = true;
     assistant();
     try {
       let r = await api("/api/jobs/" + key + "/ask", {
@@ -383,6 +445,7 @@ function assistant() {
         thread.push({ q, r });
         if (active === 2) assistant();
         try {
+          await Promise.all(r.refs.slice(0, 3).map((x) => loadFile(x.path)));
           const { explain } = await import("./ai.mjs");
           const findingInfo = finding == null ? null : d.issues[+finding];
           const prompt = findingInfo ? q + " · " + findingInfo.detail : q;
@@ -402,6 +465,7 @@ function assistant() {
       thread.push({ q, r: { mode: "Error", answer: err.message, refs: [] } });
     }
     waiting = false;
+    if ($("#narrow")) $("#narrow").disabled = false;
     if (active === 2) assistant();
   };
 }

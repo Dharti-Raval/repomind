@@ -8,7 +8,14 @@ def guide(d, onboard=False):
         "# " + d["repo"] + (" • Onboarding" if onboard else " • Technical reference"),
         d["intro"],
         "Commit " + d["sha"],
-        f"Coverage · {len(f)} of {d['eligible']} eligible files. Static candidates require review.",
+        "Only part of the repository tree was inspected."
+        if d.get("treePartial")
+        else "Eligibility excludes unsupported paths and oversized files.",
+        "Scope · " + (d.get("scope") or "repository"),
+        "Static inventory limited. Search covers all imported text."
+        if d.get("staticPartial")
+        else "Search covers all imported text.",
+        f"Coverage · {len(f)} of {d['eligible']} eligible files in the inspected tree. Static candidates require review.",
     ]
 
     def section(title, items):
@@ -99,14 +106,16 @@ def guide(d, onboard=False):
         ],
     )
     section(
-        "Modules and symbols",
+        "Modules and symbols"
+        if onboard
+        else "Modules and symbols · first 25 declarations per file",
         [
             p
             + " · "
             + f[p]["kind"]
             + " "
             + ", ".join(f"{x['name']} L{x['start']}" for x in f[p]["symbols"][:25])
-            for p in d["focus"][: 12 if onboard else 75]
+            for p in d["focus"][: 12 if onboard else None]
         ],
     )
     section(

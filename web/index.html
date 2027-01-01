@@ -55,6 +55,10 @@
                 maxlength="200"
               /><button class="primary">Analyze <b>→</b></button>
             </form>
+            <details id="scope-options">
+              <summary>Focus on a folder or file</summary>
+              <input id="scope" form="import" class="search" maxlength="240" aria-label="Repository-relative folder or file" placeholder="Optional path, e.g. src/requests" />
+            </details>
             <div class="examples">
               Try <button>pallets/flask</button><button>fastapi/typer</button
               ><button>psf/requests</button>
@@ -105,7 +109,7 @@
       RepoMind reads a snapshot of the default branch. It never runs the
       project.
       <h3>2. Explore the evidence</h3>
-      We sample up to 75 files and 650 KB. Some relationships and dependencies
+      We index up to 1,200 files and 6 MB of filtered text per archive. The raw file fallback reads up to 220 files. Enter a folder or file to narrow the import. Some relationships and dependencies
       may be missing. Check important results against the pinned source.
       <h3>3. Ask and export</h3>
       Search indexed excerpts and verify AI explanations against the source. Save guides as Markdown or print to PDF. Treat repository

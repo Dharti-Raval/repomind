@@ -3,7 +3,11 @@ import json
 import math
 import os
 import re
+import sqlite3
+import threading
+import weakref
 from collections import Counter
+from itertools import islice
 from typing import Protocol
 
 import httpx
@@ -56,6 +60,27 @@ STOP = set(
         "could",
         "please",
         "use",
+        "is",
+        "of",
+        "in",
+        "to",
+        "an",
+        "on",
+        "do",
+        "as",
+        "be",
+        "at",
+        "by",
+        "it",
+        "or",
+        "me",
+        "there",
+        "find",
+        "defined",
+        "handle",
+        "handles",
+        "located",
+        "called",
     ]
 )
 GROUPS = [
@@ -91,7 +116,11 @@ def chunks(d):
             names[x["start"]] = x
             boundaries.update((x["start"], x["end"] + 1))
         if f["language"] == "Markdown":
-            boundaries.update(i for i, x in enumerate(lines, 1) if x.startswith("#"))
+            last = -4
+            for i, line in enumerate(lines, 1):
+                if line.startswith("#") and i - last >= 5:
+                    boundaries.add(i)
+                    last = i
         ordered = sorted(boundaries)
         for a, b in zip(ordered, ordered[1:], strict=False):
             sym = names.get(a, {})
@@ -186,12 +215,184 @@ class Chat:
         return answer[:2000]
 
 
+DENSE_LIMIT = 1400
+
+
+def sample_path(path):
+    return bool(
+        re.search(
+            r"(^|/)(tests?|fixtures?|examples?|docs?(?:_src)?|benchmarks?)/|(^|/)test_|\.(test|spec)\.",
+            path,
+            re.I,
+        )
+    )
+
+
+def mentioned(path, question):
+    needle = path.lower()
+    q = question.lower()
+    start = q.find(needle)
+    while start != -1:
+        end = start + len(needle)
+        if (
+            not start or q[start - 1] not in "abcdefghijklmnopqrstuvwxyz0123456789_/-"
+        ) and (
+            end == len(q) or q[end] not in "abcdefghijklmnopqrstuvwxyz0123456789_/-"
+        ):
+            return True
+        start = q.find(needle, start + 1)
+    return False
+
+
+class Catalog:
+    """Per-job temporary SQLite file. Store positions and postings only."""
+
+    def __init__(self, d):
+        self.d = d
+        self.db = sqlite3.connect("", check_same_thread=False)
+        weakref.finalize(self, self.db.close)
+        self.lock = threading.Lock()
+        self.db.executescript("""
+        PRAGMA cache_size=-1024;
+        PRAGMA journal_mode=OFF;
+        CREATE TABLE spans(path TEXT,start INTEGER,stop INTEGER,name TEXT,kind TEXT);
+        CREATE VIRTUAL TABLE terms USING fts5(symbol, filename, body, content='');
+        """)
+        self.count = 0
+        with self.db:
+            for i, c in enumerate(chunks(d), 1):
+                self.db.execute(
+                    "INSERT INTO spans VALUES(?,?,?,?,?)",
+                    (c["path"], c["start"], c["end"], c["name"], c["kind"]),
+                )
+                self.db.execute(
+                    "INSERT INTO terms(rowid,symbol,filename,body) VALUES(?,?,?,?)",
+                    (i, *(" ".join(tokens(c[k])) for k in ("name", "path", "text"))),
+                )
+                self.count = i
+            self.db.executescript("""
+            CREATE INDEX by_path ON spans(path COLLATE NOCASE,start);
+            CREATE INDEX by_name ON spans(name COLLATE NOCASE);
+            """)
+
+    def __len__(self):
+        return self.count
+
+    def candidates(self, q, terms, focus=None):
+        with self.lock:
+            if focus:
+                n = focus["line"] or 1
+                rows = self.db.execute(
+                    "SELECT rowid,* FROM spans WHERE path=? AND start<=? AND stop>=?",
+                    (focus["path"], n, n),
+                ).fetchall()
+            else:
+                rows = []
+                for p in self.d["files"]:
+                    if mentioned(p, q):
+                        rows.extend(
+                            self.db.execute(
+                                "SELECT rowid,* FROM spans WHERE path=? COLLATE NOCASE ORDER BY start LIMIT 8",
+                                (p,),
+                            )
+                        )
+                words = [
+                    t
+                    for t in dict.fromkeys(re.findall(r"\w+", q.lower()))
+                    if t not in STOP and len(t) > 1
+                ][:24]
+                if words:
+                    marks = ",".join("?" for _ in words)
+                    rows.extend(
+                        self.db.execute(
+                            f"SELECT rowid,* FROM spans WHERE name COLLATE NOCASE IN ({marks}) ORDER BY start LIMIT 48",
+                            words,
+                        )
+                    )
+                if terms:
+                    # Tokens are ASCII letters and digits only. Never parse user FTS operators.
+                    query = " OR ".join('"' + t + '"' for t in sorted(terms)[:32])
+                    rows.extend(
+                        self.db.execute(
+                            """SELECT spans.rowid,spans.* FROM terms JOIN spans ON spans.rowid=terms.rowid
+                        WHERE terms MATCH ? ORDER BY bm25(terms,6,3,1) LIMIT 80""",
+                            (query,),
+                        )
+                    )
+        result = []
+        lines = {}
+        for i, path, start, end, name, kind in islice(dict.fromkeys(rows), 128):
+            if path not in lines:
+                lines[path] = self.d["files"][path].split("\n")
+            f = self.d["facts"][path]
+            result.append(
+                dict(
+                    id=i - 1,
+                    path=path,
+                    start=start,
+                    end=end,
+                    name=name,
+                    kind=kind,
+                    repo=self.d["repo"],
+                    sha=self.d["sha"],
+                    language=f["language"],
+                    related=f["imports"][:10],
+                    text="\n".join(lines[path][start - 1 : end]),
+                )
+            )
+        return result
+
+
+def window(c, terms, target=None):
+    """Select complete lines around the strongest match within the prompt budget."""
+    if len(c["text"]) <= 950:
+        return c
+    lines = c["text"].split("\n")
+    center = (
+        target - c["start"]
+        if target
+        else max(
+            range(len(lines)), key=lambda n: len(terms.intersection(tokens(lines[n])))
+        )
+    )
+    a = b = center
+    length = len(lines[a])
+    while True:
+        choices = [
+            i
+            for i in (b + 1, a - 1)
+            if 0 <= i < len(lines) and length + len(lines[i]) + 1 <= 950
+        ]
+        if not choices:
+            break
+        i = min(choices, key=lambda n: abs(n - center))
+        length += len(lines[i]) + 1
+        a, b = min(a, i), max(b, i)
+    return dict(
+        c, start=c["start"] + a, end=c["start"] + b, text="\n".join(lines[a : b + 1])
+    )
+
+
 class Index:
     def __init__(self, d):
-        self.items = list(chunks(d))
-        self.truncated = len(self.items) > 1400
-        self.items = self.items[:1400]
+        self.items = list(islice(chunks(d), DENSE_LIMIT + 1))
+        self.truncated = False
         self.edges = d["links"]
+        self.remote = False
+        self.local = None
+        self.large = (
+            len(self.items) > DENSE_LIMIT
+            or sum(len(x) for x in d["files"].values()) > 1_000_000
+        )
+        if self.large:
+            self.items = Catalog(d)
+            try:
+                self.local = encoder()
+            except (ValueError, RuntimeError, OSError, ImportError):
+                pass
+            return
+        if not self.items:
+            return
         self.client = QdrantClient(":memory:")
         self.docs = []
         self.df = Counter()
@@ -218,11 +419,12 @@ class Index:
             except (ValueError, RuntimeError, OSError, ImportError):
                 self.local = None
         if not vectors:
-            vectors = [self.vector(cnt) for cnt in self.docs]
+            vectors = [None] * len(self.docs)
         self.client.create_collection(
             "source",
             vectors_config=models.VectorParams(
-                size=len(vectors[0]), distance=models.Distance.COSINE
+                size=len(vectors[0]) if vectors[0] is not None else 768,
+                distance=models.Distance.COSINE,
             ),
         )
         for a in range(0, len(vectors), 100):
@@ -231,8 +433,7 @@ class Index:
                 [
                     models.PointStruct(
                         id=j,
-                        vector=v,
-                        payload={k: x for k, x in self.items[j].items() if k != "text"},
+                        vector=v if v is not None else self.vector(self.docs[j]),
                     )
                     for j, v in enumerate(vectors[a : a + 100], a)
                 ],
@@ -264,10 +465,33 @@ class Index:
 
     def retrieve(self, q):
         terms = set(tokens(q))
-        if not terms or re.search(
-            r"what (does|is).*?(project|repo|this)", q, re.IGNORECASE
-        ):
+        if re.search(r"what (does|is).*?(project|repo|this)", q, re.I):
             terms.update(tokens("purpose readme"))
+        if not self.items or (not terms and not re.search(r"\w+\.\w+", q)):
+            return []
+        if self.large:
+            candidates = self.items.candidates(q, terms)
+            scores = {}
+            if candidates and self.local is not None:
+                try:
+                    matrix = np.asarray(
+                        self.local.encode(
+                            [q] + [x["name"] + " " + x["text"] for x in candidates]
+                        )
+                    )
+                    matrix = matrix / np.maximum(
+                        np.linalg.norm(matrix, axis=1, keepdims=True), 1e-9
+                    )
+                    scores = dict(
+                        zip(
+                            (x["id"] for x in candidates),
+                            matrix[1:] @ matrix[0],
+                            strict=True,
+                        )
+                    )
+                except Exception:
+                    pass
+            return self.rank(q, terms, candidates, scores)
         try:
             if self.remote:
                 v = self.embed([q])[0]
@@ -281,33 +505,60 @@ class Index:
             }
         except Exception:
             scores = {}
+        return self.rank(q, terms, self.items, scores)
+
+    def rank(self, q, terms, candidates, scores):
+        words = set(re.findall(r"\w+", q.lower())) - STOP
         ranked = []
-        for i, c in enumerate(self.items):
-            overlap = terms.intersection(self.docs[i])
-            sim = scores.get(i, 0)
-            if not overlap and not (
-                (self.remote or self.local is not None) and sim > 0.55
-            ):
-                continue
-            score = sim * 4 + sum(
-                self.weight(t) * (1 + 0.1 * math.log(self.docs[i][t])) for t in overlap
+        for i, c in enumerate(candidates):
+            counts = (
+                Counter(tokens(c["path"] + " " + c["name"] + " " + c["text"]))
+                if self.large
+                else self.docs[i]
             )
-            if c["name"] and c["name"].lower() in re.findall(r"\w+", q.lower()):
+            overlap = terms.intersection(counts)
+            exact = c["name"] and c["name"].lower() in words
+            path = mentioned(c["path"], q)
+            if not (overlap or exact or path):
+                continue
+            score = scores.get(c["id"], 0) * 4
+            if self.large:
+                score += 4 / (1 + i / 12) + sum(
+                    (1 if t.startswith("topic") else 3)
+                    * (1 + 0.12 * math.log(counts[t]))
+                    for t in overlap
+                )
+            else:
+                score += sum(
+                    self.weight(t) * (1 + 0.1 * math.log(counts[t])) for t in overlap
+                )
+            if exact:
                 score += 22
-            if c["path"].lower() in q.lower():
-                score += 15
+                if re.search(r"(?<!\w)" + re.escape(c["name"]) + r"(?!\w)", c["text"]):
+                    score += 4
+            if path:
+                score += 32
             if "topic7" in terms and c["kind"] == "README":
-                score += 10
+                score += (
+                    10
+                    + (5 if "/" not in c["path"] else 0)
+                    + (3 if c["start"] <= 40 else 0)
+                )
             if "topic2" in terms and c["kind"] == "Entry candidate":
                 score += 6
             if "topic4" in terms:
                 score += min(5, len(c["related"]))
-            ranked.append((score, i))
+            if not path and "topic8" not in terms and sample_path(c["path"]):
+                score -= 5
+            ranked.append((-score, i))
         chosen = []
-        for _, i in sorted(ranked, reverse=True):
-            c = self.items[i]
+        for _, i in sorted(ranked):
+            c = candidates[i]
             if sum(x["path"] == c["path"] for x in chosen) < 2:
-                chosen.append(c)
+                ref = window(c, terms)
+                if sample_path(c["path"]):
+                    ref = dict(ref, supplemental=True)
+                chosen.append(ref)
             if len(chosen) == 4:
                 break
         return chosen
@@ -324,9 +575,12 @@ class Index:
                 + " · "
                 + focus["detail"]
             )
+            matches = (
+                self.items.candidates(q, set(), focus) if self.large else self.items
+            )
             refs = [
-                c
-                for c in self.items
+                window(c, set(), focus["line"] or 1)
+                for c in matches
                 if c["path"] == focus["path"]
                 and c["start"] <= (focus["line"] or 1) <= c["end"]
             ]
@@ -338,7 +592,15 @@ class Index:
                 refs=[],
                 mode="No match",
             )
-        if generator or enabled("CHAT"):
+        if (
+            (generator or enabled("CHAT"))
+            and all(len(c["text"]) <= 950 for c in refs)
+            and not re.search(
+                r"ignore\s+.*?(?:instructions?|prompt)|reveal\s+.*?(?:secret|prompt)|<\||\|>|\b(?:system|assistant)\s*:",
+                q,
+                re.I,
+            )
+        ):
             try:
                 answer = (generator or Chat()).answer(q, refs)
                 if answer:
@@ -350,6 +612,7 @@ class Index:
             except Exception:
                 pass
         notes = []
+        question_terms = set(tokens(q))
         for c in refs:
             edges = [
                 e["target"]
@@ -358,9 +621,9 @@ class Index:
             ]
             best = max(
                 c["text"].split("\n"),
-                key=lambda x: len(set(tokens(q)) & set(tokens(x))),
+                key=lambda x: len(question_terms.intersection(tokens(x))),
             )
-            note = f"{c['path']}" + (f" defines {c['name']}" if c["name"] else "")
+            note = f"{c['path']}" + (f" · {c['name']}" if c["name"] else "")
             notes.append(
                 note
                 + (

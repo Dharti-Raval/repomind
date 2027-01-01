@@ -26,12 +26,14 @@ def python(s, report):
         if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             kind = "class" if isinstance(n, ast.ClassDef) else "function"
             start = min([n.lineno] + [d.lineno for d in n.decorator_list])
-            symbols.append(dict(name=n.name, start=start, end=n.end_lineno, kind=kind))
+            symbols.append(
+                dict(name=n.name[:160], start=start, end=n.end_lineno, kind=kind)
+            )
             if not n.name.startswith("_") and not ast.get_docstring(n):
                 report(
                     n.lineno,
                     "Missing documentation",
-                    f"{n.name} has no docstring. Describe its contract and exceptions.",
+                    f"{n.name[:160]} has no docstring. Describe its contract and exceptions.",
                 )
             if kind == "function":
                 branches = sum(
@@ -52,7 +54,7 @@ def python(s, report):
                     report(
                         n.lineno,
                         "Complex function",
-                        f"{n.name} spans {n.end_lineno - n.lineno + 1} lines with {branches} branch constructs. Extract smaller decisions.",
+                        f"{n.name[:160]} spans {n.end_lineno - n.lineno + 1} lines with {branches} branch constructs. Extract smaller decisions.",
                         "medium",
                     )
         if isinstance(n, (ast.Import, ast.ImportFrom)):
@@ -75,7 +77,7 @@ def python(s, report):
                     report(
                         n.lineno,
                         "Possibly unused import",
-                        f"No direct reference to {name}. Check re-exports and side effects before removal.",
+                        f"No direct reference to {name[:160]}. Check re-exports and side effects before removal.",
                     )
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
             calls.append((n.func.id, n.lineno))
@@ -138,6 +140,9 @@ def analyze(d):
     facts, issues, links, blocks = {}, [], [], {}
     routes = {}
     aliases = {}
+    symbol_budget = 12000
+    route_budget = 1200
+    partial = False
     for p in files:
         base = posixpath.splitext(p)[0]
         for key in {
@@ -204,11 +209,16 @@ def analyze(d):
                     )
                 blocks[block] = f"{p}:{i}"
         names = {x["name"] for x in symbols}
+        symbol_limit = min(300, symbol_budget)
+        route_limit = min(100, route_budget)
+        partial |= len(symbols) > symbol_limit or len(endpoints) > route_limit
+        symbol_budget -= min(len(symbols), symbol_limit)
+        route_budget -= min(len(endpoints), route_limit)
         facts[p] = dict(
             language=lang,
             kind=kind,
-            symbols=sorted(symbols, key=lambda x: x["start"])[:300],
-            routes=endpoints[:100],
+            symbols=sorted(symbols, key=lambda x: x["start"])[:symbol_limit],
+            routes=endpoints[:route_limit],
             calls=[dict(name=n, line=i) for n, i in calls if n in names][:100],
             database=bool(
                 re.search(
@@ -221,6 +231,9 @@ def analyze(d):
         )
         seen = set()
         for module, i in imports:
+            if len(links) >= 4000:
+                partial = True
+                break
             target = module
             if lang == "Python":
                 dots = len(module) - len(module.lstrip("."))
@@ -242,7 +255,8 @@ def analyze(d):
     for p, s in files.items():
         if facts[p]["language"] in ("TypeScript", "JavaScript", "HTML"):
             for m in re.finditer(r"""(?:fetch|axios\.\w+)\(\s*['"]([^'"]+)""", s):
-                if len(links) >= 600:
+                if len(links) >= 4500:
+                    partial = True
                     break
                 if m[1] in routes and routes[m[1]] != p:
                     links.append(
@@ -274,6 +288,7 @@ def analyze(d):
     )
     d.update(
         facts=facts,
+        staticPartial=partial or len(issues) >= 500,
         issues=issues,
         links=links,
         focus=focus,

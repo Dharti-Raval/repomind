@@ -1,4 +1,8 @@
 # Changelog
+## 0.6.0
+- Added directory-balanced ingestion, focused reimports, bounded tree traversal, complete chunk coverage and large-index ranking.
+- Added on-demand source viewing, partial coverage notices, evidence windows and scale regression tests.
+
 ## 0.5.0
 - Decoupled public snapshot imports from REST metadata quotas, added commit-scoped caching and preserved the bounded tree fallback for larger repositories.
 

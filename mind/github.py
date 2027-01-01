@@ -1,11 +1,12 @@
-import io
 import json
 import re
 import stat
+import sys
+import tempfile
 import time
 import zipfile
 import zlib
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import PurePosixPath as Path
 from urllib.parse import quote
@@ -177,7 +178,8 @@ def eligible(item):
         and len(p) <= 240
         and not any(c in p for c in "\r\n\t\\")
         and not path.is_absolute()
-        and ".." not in p.split("/")
+        and not {"", ".", ".."}.intersection(p.split("/"))
+        and not re.search(r"[\x00-\x1f\x7f]", p)
         and not SKIP.intersection(path.parts)
         and not re.search(
             r"(\.min\.|lock\.json|\.generated\.|secret|credential|\.env|private.key)",
@@ -212,6 +214,10 @@ def clean(raw):
     )
 
 
+class Oversized(Problem):
+    """Response exceeds the transfer budget."""
+
+
 class Limited(Problem):
     """REST quota exhausted. Never retry before GitHub's deadline."""
 
@@ -223,7 +229,24 @@ class Temporary(Problem):
 # Only the single import worker mutates this state. Never cache a branch lookup.
 _rest_after = 0.0
 _cache = OrderedDict()
-MAX_ZIP = 12_000_000
+MAX_ZIP = 24_000_000
+MAX_ENTRIES = 30_000
+MAX_FILES = 1200
+MAX_BYTES = 6_000_000
+MAX_RAW = 220
+
+
+def validate_scope(scope):
+    if scope.strip().startswith("/"):
+        raise Problem("Use a repository-relative path.")
+    scope = scope.strip().rstrip("/")
+    if scope and (
+        len(scope) > 240
+        or {"", ".", ".."}.intersection(scope.split("/"))
+        or re.search(r"[\\\x00-\x1f\x7f]", scope)
+    ):
+        raise Problem("Enter a repository-relative directory or file.")
+    return scope
 
 
 def _quota(response):
@@ -250,7 +273,7 @@ def _quota(response):
         raise Limited("GitHub REST rate limit reached.")
 
 
-def fetch(client, url, limit):
+def fetch(client, url, limit, output=None):
     deadline = time.monotonic() + 40
     with client.stream("GET", url) as r:
         if r.url.host == "api.github.com":
@@ -267,14 +290,23 @@ def fetch(client, url, limit):
             )
         length = r.headers.get("content-length", "")
         if length.isdigit() and (len(length) > 12 or int(length) > limit):
-            raise Problem("GitHub response exceeds the analysis limit.")
+            raise Oversized(
+                "GitHub response exceeds the analysis limit. Try a narrower folder."
+            )
         data = bytearray()
+        size = 0
         for part in r.iter_bytes(32768):
             if time.monotonic() > deadline:
                 raise Temporary("GitHub response timed out.")
-            if len(data) + len(part) > limit:
-                raise Problem("GitHub response exceeds the analysis limit.")
-            data.extend(part)
+            size += len(part)
+            if size > limit:
+                raise Oversized(
+                    "GitHub response exceeds the analysis limit. Try a narrower folder."
+                )
+            if output is None:
+                data.extend(part)
+            else:
+                output.write(part)
         return bytes(data)
 
 
@@ -294,36 +326,61 @@ def _head(client, repo):
     return match[1].decode("ascii"), match[2].decode("utf8", errors="replace")
 
 
-def _select(entries):
-    def priority(i):
-        p = i["path"]
-        return (
-            bool(re.search(r"(^|/)(tests?|examples?|docs?)/", p)),
-            ["README", "Manifest", "Entry candidate", "Source", "Config", "Docs"].index(
-                classify(p)[1]
-            ),
-            p.count("/"),
-            p,
+def _select(entries, scope="", limit=MAX_FILES):
+    # Preserve entry points while spreading each priority tier across packages.
+    groups = defaultdict(lambda: defaultdict(deque))
+    count = 0
+    for item in entries:
+        p = item["path"]
+        if scope and p != scope and not p.startswith(scope + "/"):
+            continue
+        if not eligible(item):
+            continue
+        count += 1
+        kind = classify(p)[1]
+        auxiliary = bool(re.search(r"(^|/)(tests?|examples?|docs?)/", p, re.I))
+        tier = (
+            auxiliary,
+            0
+            if "/" not in p and kind in ("README", "Manifest")
+            else 1
+            if kind == "Entry candidate"
+            else 2
+            if kind == "Source"
+            else 3,
         )
-
-    pool = sorted(filter(eligible, entries), key=priority)
+        key = "/".join(p.split("/")[:-1][:3])
+        groups[tier][key].append(item)
     chosen = []
     total = 0
-    for item in pool:
-        if len(chosen) >= 75:
-            break
-        if total + item["size"] <= 650000:
-            chosen.append(item)
-            total += item["size"]
-    return chosen, len(pool)
+    for tier in sorted(groups):
+        buckets = deque(
+            deque(sorted(items, key=lambda i: (i["path"].count("/"), i["path"])))
+            for _, items in sorted(groups[tier].items())
+        )
+        while buckets and len(chosen) < limit and total < MAX_BYTES:
+            bucket = buckets.popleft()
+            item = bucket.popleft()
+            if total + item["size"] <= MAX_BYTES:
+                chosen.append(item)
+                total += item["size"]
+            if bucket:
+                buckets.append(bucket)
+    return chosen, count
 
 
-def _archive(client, repo, sha, status):
+def _archive(client, repo, sha, status, scope):
     status("Reading commit-pinned GitHub archive")
-    raw = fetch(client, f"https://codeload.github.com/{repo}/zip/{sha}", MAX_ZIP)
+    with tempfile.TemporaryFile() as raw:
+        fetch(client, f"https://codeload.github.com/{repo}/zip/{sha}", MAX_ZIP, raw)
+        return _read_zip(raw, repo, sha, status, scope)
+
+
+def _read_zip(raw, repo, sha, status, scope):
     # GitHub produces a standard ZIP with the full commit as the end comment.
     # Reject ZIP64 and excessive directory sizes before allocating ZipInfo objects.
-    end = raw[-62:]
+    raw.seek(max(0, raw.tell() - 62))
+    end = raw.read(62)
     if (
         len(end) != 62
         or end[:4] != b"PK\x05\x06"
@@ -332,13 +389,13 @@ def _archive(client, repo, sha, status):
     ):
         raise Problem("Unverified archive revision.")
     if (
-        int.from_bytes(end[10:12], "little") > 15001
-        or int.from_bytes(end[12:16], "little") > 4_000_000
+        int.from_bytes(end[10:12], "little") > MAX_ENTRIES + 1
+        or int.from_bytes(end[12:16], "little") > 7_000_000
     ):
-        raise Problem("Tree too large. Choose a smaller project.")
-    with zipfile.ZipFile(io.BytesIO(raw), allowZip64=False) as z:
+        raise Problem("Tree too large. Focus on a smaller folder or file.")
+    with zipfile.ZipFile(raw, allowZip64=False) as z:
         members = z.infolist()
-        if not members or len(members) > 15001 or z.comment != sha.encode():
+        if not members or len(members) > MAX_ENTRIES + 1 or z.comment != sha.encode():
             raise Problem("Invalid GitHub archive.")
         root = members[0].filename
         if root.lower() != repo.split("/")[1].lower() + "-" + sha + "/":
@@ -363,7 +420,7 @@ def _archive(client, repo, sha, status):
             entries.append(
                 dict(path=path, mode="100644", size=member.file_size, member=member)
             )
-        chosen, count = _select(entries)
+        chosen, count = _select(entries, scope)
         files = {}
         for i, item in enumerate(chosen, 1):
             status(f"Reading archive files · {i}/{len(chosen)}")
@@ -382,17 +439,98 @@ def _archive(client, repo, sha, status):
         )
 
 
-def _tree(client, repo, sha, tree_sha, api, status):
-    status("Inspecting GitHub file tree")
+def _scoped_tree(api, tree_sha, scope):
+    # Resolve the subtree first when the recursive root would exceed API limits.
+    parts = scope.split("/")
+    for depth, part in enumerate(parts):
+        if depth >= 8:
+            raise Problem(
+                "Path too deep for the GitHub tree fallback. Choose a parent directory."
+            )
+        listing = api("/git/trees/" + tree_sha)
+        if listing["truncated"] or len(listing["tree"]) > MAX_ENTRIES:
+            raise Problem("Directory listing too large.")
+        item = next((e for e in listing["tree"] if e["path"] == part), None)
+        if not item:
+            raise Problem("Path not found at this revision. Check spelling and case.")
+        if item["mode"] != "040000":
+            if depth != len(parts) - 1:
+                raise Problem("Expected a directory.")
+            return dict(truncated=False, tree=[dict(item, path=scope)])
+        tree_sha = item["sha"]
+        if not re.fullmatch("[a-f0-9]{40}", tree_sha):
+            raise Problem("Invalid directory revision.")
     tree = api("/git/trees/" + tree_sha + "?recursive=1")
-    if tree["truncated"] or len(tree["tree"]) > 15000:
-        raise Problem("Tree too large. Choose a smaller project.")
-    chosen, count = _select(tree["tree"])
+    for item in tree["tree"]:
+        item["path"] = scope + "/" + item["path"]
+    return tree
+
+
+def _root_tree(api, tree_sha):
+    try:
+        tree = api("/git/trees/" + tree_sha + "?recursive=1")
+        if not tree["truncated"] and len(tree["tree"]) <= MAX_ENTRIES:
+            return tree
+        del tree
+    except Oversized:
+        pass
+    # Bounded directory walk for huge monorepos. Never claim full tree coverage.
+    pending = [("", tree_sha)]
+    entries = []
+    used = 0
+    priority = {
+        "src",
+        "lib",
+        "packages",
+        "app",
+        "core",
+        "common",
+        "internal",
+        "cmd",
+        "vs",
+    }
+    while pending and used < 9 and len(entries) < MAX_ENTRIES:
+        prefix, oid = pending.pop(0)
+        try:
+            listing = api("/git/trees/" + oid)
+        except (Oversized, Limited, Temporary, httpx.HTTPError):
+            if not entries:
+                raise
+            break
+        used += 1
+        children = []
+        for entry in listing["tree"][: MAX_ENTRIES - len(entries)]:
+            name = entry["path"]
+            path = prefix + name
+            entries.append(dict(entry, path=path))
+            if (
+                entry["mode"] == "040000"
+                and name.lower() not in SKIP
+                and re.fullmatch("[a-f0-9]{40}", entry["sha"])
+            ):
+                children.append((path + "/", entry["sha"]))
+        pending.extend(children)
+        pending.sort(
+            key=lambda x: (
+                x[0].split("/")[-2].lower() not in priority,
+                x[0].count("/"),
+                x[0],
+            )
+        )
+    return dict(tree=entries, truncated=False, partial=True)
+
+
+def _tree(client, repo, sha, tree_sha, api, status, scope):
+    status("Inspecting GitHub file tree")
+    tree = _scoped_tree(api, tree_sha, scope) if scope else _root_tree(api, tree_sha)
+    if tree["truncated"] or len(tree["tree"]) > MAX_ENTRIES:
+        raise Problem("Tree too large. Focus on a smaller folder or file.")
+    chosen, count = _select(tree["tree"], scope, MAX_RAW)
     start = time.monotonic()
 
     def read(item):
         if time.monotonic() - start > 80:
-            raise Problem("Import timed out.")
+            return ""
         try:
             return clean(
                 fetch(
@@ -414,11 +552,16 @@ def _tree(client, repo, sha, tree_sha, api, status):
             if s.strip():
                 files[item["path"]] = s
     return dict(
-        files=files, eligible=count, treeSize=len(tree["tree"]), source="GitHub tree"
+        files=files,
+        eligible=count,
+        treeSize=len(tree["tree"]),
+        source="GitHub tree",
+        treePartial=tree.get("partial", False),
     )
 
 
-def ingest(url, status, transport=None):
+def ingest(url, status, transport=None, scope=""):
+    scope = validate_scope(scope)
     repo = validate(url)
     with httpx.Client(
         timeout=10,
@@ -440,7 +583,7 @@ def ingest(url, status, transport=None):
             head = None
         if head:
             sha, branch = head
-            key = (repo.lower(), sha)
+            key = (repo.lower(), sha, scope)
             if key in _cache:
                 status("Reusing verified source files")
                 _cache.move_to_end(key)
@@ -471,7 +614,7 @@ def ingest(url, status, transport=None):
         if not all(re.fullmatch("[a-f0-9]{40}", v) for v in (sha, tree_sha)):
             raise Problem("Invalid commit.")
         try:
-            snapshot = _archive(client, repo, sha, status)
+            snapshot = _archive(client, repo, sha, status, scope)
         except (
             Problem,
             httpx.HTTPError,
@@ -480,7 +623,7 @@ def ingest(url, status, transport=None):
             zlib.error,
         ) as error:
             try:
-                snapshot = _tree(client, repo, sha, tree_sha, api, status)
+                snapshot = _tree(client, repo, sha, tree_sha, api, status, scope)
             except Limited:
                 wait = max(1, int(_rest_after - time.time()) + 1)
                 raise Problem(
@@ -488,11 +631,12 @@ def ingest(url, status, transport=None):
                 ) from error
         if not snapshot["files"]:
             raise Problem(
-                "No readable sources. Check file limits and GitHub availability."
+                "No readable sources. Check the folder, file limits and GitHub availability."
             )
         result = dict(
             snapshot,
             repo=repo,
+            scope=scope,
             sha=sha,
             branch=branch,
             description=clean(((info or {}).get("description") or "").encode()),
@@ -500,7 +644,16 @@ def ingest(url, status, transport=None):
             cached=False,
         )
         if snapshot["source"] == "GitHub archive":
-            _cache[(repo.lower(), sha)] = dict(result, files=result["files"].copy())
-            if len(_cache) > 5:
+            _cache[(repo.lower(), sha, scope)] = dict(
+                result, files=result["files"].copy()
+            )
+            while (
+                len(_cache) > 5
+                or sum(
+                    sum(map(sys.getsizeof, v["files"].values()))
+                    for v in _cache.values()
+                )
+                > 12_000_000
+            ):
                 _cache.popitem(last=False)
         return result

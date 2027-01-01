@@ -182,3 +182,19 @@ def test_oversize_archive_during_cooldown(monkeypatch):
     with pytest.raises(github.Problem, match="resets in"):
         run(respond)
     assert not github._cache
+
+
+def test_scope_separates_archive_cache():
+    def respond(request):
+        if request.url.host == "github.com":
+            return head()
+        if request.url.host == "api.github.com":
+            return httpx.Response(429)
+        return archive()
+
+    transport = httpx.MockTransport(respond)
+    assert not run(respond)["cached"]
+    assert not github.ingest(URL, lambda _: None, transport, scope="main.py")["cached"]
+    assert github.ingest(URL, lambda _: None, transport, scope="main.py")["cached"]
+    with pytest.raises(github.Problem, match="No readable"):
+        github.ingest(URL, lambda _: None, transport, scope="link.py")
